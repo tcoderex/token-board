@@ -1,0 +1,2045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TokenBoard</title>
+<script>
+  /* Apply the saved theme before the first paint so there is no white/black flash. */
+  (function () {
+    var theme = '';
+    try {
+      var raw = localStorage.getItem('tokenboard.v1');
+      if (raw) { theme = JSON.parse(raw).theme || ''; }
+    } catch (e) { theme = ''; }
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+  })();
+</script>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  color-scheme: dark;
+  --bg: #06080e;
+  --tint: 255, 255, 255;
+  --text: #e9edf7;
+  --muted: #8b95ad;
+  --muted-2: #6a748c;
+  --stroke: rgba(var(--tint), .085);
+  --stroke-strong: rgba(var(--tint), .16);
+  --panel: rgba(var(--tint), .045);
+  --accent: #7c5cff;
+  --accent-2: #22d3ee;
+  --good: #34d399;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+}
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background:
+    radial-gradient(760px 460px at 8% -10%, rgba(124, 92, 255, .26), transparent 62%),
+    radial-gradient(680px 420px at 108% 4%, rgba(34, 211, 238, .16), transparent 58%),
+    radial-gradient(760px 520px at 52% 118%, rgba(52, 211, 153, .11), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(var(--tint), .045) 1px, transparent 1px);
+  background-size: 3px 3px;
+  opacity: .35;
+  z-index: 0;
+}
+
+.layout {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  justify-content: center;
+  gap: 14px;
+  padding: 0 12px;
+}
+.side-panel {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+  height: 100%;
+  overflow-y: auto;
+}
+@media (min-width: 1140px) {
+  .layout {
+    grid-template-columns: 250px minmax(0, 620px) 250px;
+    max-width: 1168px;
+    margin: 0 auto;
+  }
+  .side-panel { display: flex; }
+}
+.panel-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
+}
+.panel-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.panel-kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.kpi {
+  background: rgba(var(--tint), .04);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.kpi b {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.kpi small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.panel-item {
+  background: rgba(var(--tint), .03);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 6px 8px;
+}
+.panel-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.panel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.panel-tag {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(var(--tint), .08);
+  color: var(--text);
+}
+.panel-tag.done {
+  background: rgba(34, 211, 238, .15);
+  color: #22d3ee;
+  font-weight: 600;
+}
+.sort-select {
+  flex: 1;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  padding: 0 10px;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+.sort-select option {
+  background: #141926;
+  color: #eef2ff;
+}
+html[data-theme="light"] .sort-select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+.refresh-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--tint), .08);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.refresh-badge:hover {
+  color: var(--text);
+  border-color: rgba(155, 132, 255, .45);
+}
+.order-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, .16);
+  color: #22d3ee;
+  border: 1px solid rgba(34, 211, 238, .35);
+}
+.order-badge:empty { display: none; }
+
+.app {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px 10px;
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 1px 2px 0;
+  flex: 0 0 auto;
+}
+
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+.logo {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 800;
+  color: #080b12;
+  background: linear-gradient(140deg, #8f74ff, #22d3ee);
+  box-shadow: 0 10px 24px -12px rgba(124, 92, 255, .95), inset 0 1px 0 rgba(var(--tint), .45);
+}
+
+.brand-text { min-width: 0; }
+.brand-text h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  line-height: 1.15;
+}
+.sub {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  letter-spacing: .2px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.weeknav { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+
+.iconbtn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 0 2px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color .16s, background .16s, border-color .16s, transform .16s;
+}
+.iconbtn:hover { color: var(--text); background: rgba(var(--tint), .1); border-color: var(--stroke-strong); transform: translateY(-1px); }
+.iconbtn:active { transform: translateY(0) scale(.96); }
+.iconbtn:disabled { opacity: .3; cursor: default; transform: none; }
+
+.pill {
+  height: 26px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .16s, border-color .16s, box-shadow .16s, color .16s;
+}
+.pill:hover { background: rgba(var(--tint), .1); border-color: var(--stroke-strong); }
+.pill.is-past { color: #0a0e17; background: linear-gradient(135deg, #8f74ff, #22d3ee); border-color: transparent; box-shadow: 0 8px 20px -10px rgba(34, 211, 238, .9); }
+.pill.is-past:hover { filter: brightness(1.06); }
+
+/* ---------- stats ---------- */
+.stats {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px 8px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(var(--tint), .06), rgba(var(--tint), .022));
+  box-shadow: inset 0 1px 0 rgba(var(--tint), .07), 0 12px 28px -24px rgba(0, 0, 0, .95);
+  backdrop-filter: blur(14px);
+}
+
+.stat { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.stat b { font-size: 16px; font-weight: 700; letter-spacing: .2px; font-variant-numeric: tabular-nums; }
+.stat small { font-size: 10px; color: var(--muted-2); letter-spacing: .3px; }
+.stat:nth-child(1) b { color: var(--accent-2); }
+.stat:nth-child(2) b { color: #cbd5e1; }
+
+.track {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin-top: 7px;
+  border-radius: 99px;
+  background: rgba(var(--tint), .07);
+  overflow: hidden;
+}
+.track > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #8f74ff, #22d3ee);
+  box-shadow: 0 0 12px rgba(34, 211, 238, .55);
+  transition: width .4s cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ---------- add account ---------- */
+.addbar { flex: 0 0 auto; display: flex; gap: 6px; }
+
+.addbar input,
+.addmodel input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(var(--tint), .045);
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color .16s, box-shadow .16s, background .16s;
+}
+.addbar input::placeholder,
+.addmodel input::placeholder { color: var(--muted-2); }
+.addbar input:focus,
+.addmodel input:focus {
+  border-color: rgba(124, 92, 255, .65);
+  background: rgba(124, 92, 255, .08);
+  box-shadow: 0 0 0 3px rgba(124, 92, 255, .16);
+}
+
+.primary {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0 0 2px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1;
+  color: #080b12;
+  background: linear-gradient(135deg, #9b84ff, #22d3ee);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 10px 22px -12px rgba(124, 92, 255, .95), inset 0 1px 0 rgba(var(--tint), .4);
+  transition: filter .16s, transform .16s;
+}
+.primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.primary:active { transform: scale(.95); }
+
+/* ---------- accounts list ---------- */
+.accounts {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 1px 4px 4px 1px;
+  scrollbar-gutter: stable;
+}
+.accounts::-webkit-scrollbar { width: 8px; }
+.accounts::-webkit-scrollbar-track { background: transparent; }
+.accounts::-webkit-scrollbar-thumb { background: rgba(var(--tint), .12); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+.accounts::-webkit-scrollbar-thumb:hover { background: rgba(var(--tint), .22); background-clip: padding-box; }
+
+.card {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px 9px;
+  border: 1px solid var(--stroke);
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(var(--tint), .055), rgba(var(--tint), .022));
+  box-shadow: inset 0 1px 0 rgba(var(--tint), .06), 0 14px 30px -26px rgba(0, 0, 0, .95);
+  backdrop-filter: blur(12px);
+  animation: cardIn .22s ease both;
+  transition: border-color .2s, background .25s;
+}
+.card:hover { border-color: rgba(var(--tint), .17); }
+.card.is-done {
+  border-color: rgba(52, 211, 153, .42);
+  background: linear-gradient(180deg, rgba(52, 211, 153, .12), rgba(var(--tint), .02));
+}
+
+@keyframes cardIn { from { opacity: 0; transform: translateY(4px) scale(.995); } to { opacity: 1; transform: none; } }
+
+.card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+.avatar {
+  flex: 0 0 auto;
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #eaf2ff;
+  background: linear-gradient(145deg, rgba(124, 92, 255, .85), rgba(34, 211, 238, .65));
+  box-shadow: inset 0 1px 0 rgba(var(--tint), .28);
+}
+
+.titles { flex: 1 1 auto; min-width: 0; }
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: .1px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.meta {
+  margin-top: 1px;
+  font-size: 9.5px;
+  letter-spacing: .3px;
+  color: var(--muted-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip {
+  flex: 0 0 auto;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  color: #042f24;
+  background: linear-gradient(135deg, #34d399, #22d3ee);
+  border-radius: 5px;
+  padding: 2px 5px;
+  box-shadow: 0 4px 12px -6px rgba(52, 211, 153, .95);
+}
+
+.card-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; opacity: .55; transition: opacity .16s; }
+.card:hover .card-actions, .card:focus-within .card-actions { opacity: 1; }
+
+.mini {
+  height: 21px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: .3px;
+  color: var(--muted);
+  background: rgba(var(--tint), .05);
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.mini:hover { color: var(--text); background: rgba(var(--tint), .12); border-color: var(--stroke-strong); }
+.mini.danger:hover { color: #fff; background: rgba(251, 113, 133, .24); border-color: rgba(251, 113, 133, .5); }
+
+.progress { height: 5px; border-radius: 99px; background: rgba(var(--tint), .07); overflow: hidden; }
+.progress > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #8f74ff, #22d3ee);
+  box-shadow: 0 0 10px rgba(34, 211, 238, .45);
+  transition: width .35s cubic-bezier(.2, .8, .2, 1);
+}
+.card.is-done .progress > i { background: linear-gradient(90deg, #34d399, #22d3ee); }
+
+/* ---------- week grid ---------- */
+.grid-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(7, 24px) 26px;
+  column-gap: 5px;
+  align-items: center;
+}
+
+.days-head { padding: 0 2px; }
+.daybtn {
+  width: 24px;
+  height: 17px;
+  padding: 0;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  color: var(--muted-2);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: color .15s, background .15s;
+}
+.daybtn:hover { color: var(--text); background: rgba(var(--tint), .1); }
+.daybtn.today { color: var(--accent-2); }
+.daybtn.wknd { color: #8a7fb8; }
+.daybtn.wknd.today { color: var(--accent-2); }
+
+.models { display: flex; flex-direction: column; gap: 4px; }
+
+.model-row { position: relative; border-radius: 9px; padding: 1px 2px; transition: background .15s; }
+.model-row:hover { background: rgba(var(--tint), .035); }
+
+.model-name { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 2px; }
+.model-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dot, #8f74ff);
+  box-shadow: 0 0 9px var(--dot, #8f74ff);
+}
+.mname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  letter-spacing: .1px;
+  color: #cfd6e6;
+}
+
+.kill {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted-2);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s, color .15s, background .15s;
+}
+.model-row:hover .kill, .model-row:focus-within .kill { opacity: 1; }
+.addbars {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .addbars { grid-template-columns: 1fr; }
+}
+.model-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 5px 18px;
+}
+.model-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(var(--tint), .12);
+  outline: none;
+  cursor: pointer;
+}
+.model-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #9b84ff, #22d3ee);
+  border: 1.5px solid #080b12;
+  box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  cursor: pointer;
+  transition: transform .12s;
+}
+.model-slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
+.model-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #9b84ff, #22d3ee);
+  border: 1.5px solid #080b12;
+  cursor: pointer;
+}
+.model-pct {
+  flex: 0 0 38px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.model-pct.full {
+  color: #22d3ee;
+}
+.kill:hover { color: #fff; background: rgba(251, 113, 133, .35); }
+
+.cell {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(var(--tint), .14);
+  border-radius: 7px;
+  background: rgba(var(--tint), .028);
+  cursor: pointer;
+  transition: background .16s, border-color .16s, box-shadow .16s, transform .12s;
+}
+.cell:hover {
+  border-color: rgba(124, 92, 255, .7);
+  background: rgba(124, 92, 255, .16);
+  transform: translateY(-1px);
+}
+.cell:active { transform: scale(.9); }
+.cell:focus-visible { outline: 2px solid rgba(34, 211, 238, .8); outline-offset: 2px; }
+.cell.today::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9px;
+  border: 1px solid rgba(34, 211, 238, .38);
+  pointer-events: none;
+}
+
+.cell[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(145deg, #34d399, #22d3ee);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, .16), 0 6px 14px -8px rgba(34, 211, 238, .95);
+  animation: pop .2s ease;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23042c25' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E"),
+    linear-gradient(145deg, #34d399, #22d3ee);
+  background-repeat: no-repeat, no-repeat;
+  background-position: center, center;
+  background-size: 12px 12px, cover;
+}
+.cell[aria-pressed="true"]:hover { filter: brightness(1.08); border-color: transparent; }
+
+@keyframes pop { 0% { transform: scale(.72); } 60% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+.weekbtn {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .2px;
+  color: var(--muted-2);
+  background: rgba(var(--tint), .04);
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.weekbtn:hover { color: var(--text); background: rgba(var(--tint), .12); }
+.weekbtn.on {
+  color: #062a22;
+  background: linear-gradient(135deg, #34d399, #22d3ee);
+  border-color: transparent;
+  box-shadow: 0 4px 12px -6px rgba(52, 211, 153, .9);
+}
+
+/* ---------- add model inside card ---------- */
+.addmodel { display: flex; gap: 5px; margin-top: 1px; }
+.addmodel input {
+  height: 27px;
+  padding: 0 9px;
+  font-size: 11px;
+  border-radius: 8px;
+  background: rgba(var(--tint), .03);
+}
+.addmodel .plus {
+  flex: 0 0 auto;
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  padding: 0 0 1px;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: #d5dbea;
+  background: rgba(var(--tint), .06);
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.addmodel .plus:hover { color: #080b12; background: linear-gradient(135deg, #9b84ff, #22d3ee); border-color: transparent; }
+
+.empty-models {
+  padding: 7px 2px 3px;
+  font-size: 10.5px;
+  letter-spacing: .2px;
+  color: var(--muted-2);
+}
+
+.tip {
+  margin-top: 1px;
+  padding: 9px 10px;
+  text-align: center;
+  font-size: 9.5px;
+  line-height: 1.45;
+  letter-spacing: .2px;
+  color: var(--muted-2);
+  background: rgba(var(--tint), .015);
+  border: 1px dashed rgba(var(--tint), .09);
+  border-radius: 11px;
+}
+.tip b { color: #a5b0c8; font-weight: 700; }
+
+/* ---------- empty state ---------- */
+.empty-state {
+  margin: auto 0;
+  padding: 26px 18px;
+  text-align: center;
+  border: 1px dashed rgba(var(--tint), .16);
+  border-radius: 16px;
+  color: var(--muted);
+  background: rgba(var(--tint), .02);
+}
+.empty-state .big { font-size: 26px; opacity: .5; margin-bottom: 6px; }
+.empty-state b { display: block; color: var(--text); font-size: 12.5px; margin-bottom: 4px; }
+.empty-state span { font-size: 11px; line-height: 1.5; }
+
+/* ---------- footer ---------- */
+.footer { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 0 2px 1px; }
+.footer .grow { flex: 1 1 auto; }
+
+.ghostbtn {
+  height: 24px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .3px;
+  color: var(--muted);
+  background: rgba(var(--tint), .035);
+  border: 1px solid var(--stroke);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.ghostbtn:hover { color: var(--text); background: rgba(var(--tint), .1); border-color: var(--stroke-strong); }
+.ghostbtn.warn:hover { color: #ffd9a8; border-color: rgba(251, 191, 36, .45); background: rgba(251, 191, 36, .12); }
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 50;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  color: #eaf6ff;
+  background: rgba(18, 24, 38, .92);
+  border: 1px solid rgba(var(--tint), .14);
+  border-radius: 10px;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(var(--tint), .1);
+  backdrop-filter: blur(12px);
+  transform: translate(-50%, 14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s, transform .22s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.good { border-color: rgba(52, 211, 153, .5); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .95), 0 0 0 1px rgba(52, 211, 153, .18); }
+.toast.bad { border-color: rgba(251, 113, 133, .55); }
+
+@media (max-height: 520px) {
+  .stats { display: none; }
+  .app { gap: 8px; padding: 8px; }
+}
+
+/* ---------- theme switch ---------- */
+.theme-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.theme-btn .ico-moon { display: none; }
+html[data-theme="light"] .theme-btn .ico-sun { display: none; }
+html[data-theme="light"] .theme-btn .ico-moon { display: block; }
+
+/* ---------- light theme ---------- */
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eaeef7;
+  --tint: 15, 23, 42;
+  --text: #0f172a;
+  --muted: #526079;
+  --muted-2: #77839a;
+  --stroke: rgba(15, 23, 42, .10);
+  --stroke-strong: rgba(15, 23, 42, .20);
+  --panel: rgba(255, 255, 255, .78);
+}
+
+html[data-theme="light"] body {
+  background:
+    radial-gradient(760px 460px at 8% -10%, rgba(124, 92, 255, .18), transparent 62%),
+    radial-gradient(680px 420px at 108% 4%, rgba(34, 211, 238, .16), transparent 58%),
+    radial-gradient(760px 520px at 52% 118%, rgba(52, 211, 153, .15), transparent 62%),
+    var(--bg);
+}
+html[data-theme="light"] body::before { opacity: .2; }
+
+html[data-theme="light"] .stats {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .72));
+  box-shadow: inset 0 1px 0 #fff, 0 14px 30px -26px rgba(15, 23, 42, .35);
+}
+html[data-theme="light"] .card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(255, 255, 255, .82));
+  box-shadow: inset 0 1px 0 #fff, 0 16px 32px -26px rgba(15, 23, 42, .4);
+}
+html[data-theme="light"] .card:hover { border-color: rgba(15, 23, 42, .2); }
+html[data-theme="light"] .card.is-done {
+  border-color: rgba(16, 185, 129, .45);
+  background: linear-gradient(180deg, rgba(52, 211, 153, .18), rgba(255, 255, 255, .85));
+}
+
+html[data-theme="light"] .avatar { color: #fff; }
+html[data-theme="light"] .logo { color: #08131f; }
+html[data-theme="light"] .mname { color: #263149; }
+html[data-theme="light"] .tip b { color: #34415c; }
+
+html[data-theme="light"] .addbar input,
+html[data-theme="light"] .addmodel input {
+  background: rgba(255, 255, 255, .85);
+  border-color: rgba(15, 23, 42, .14);
+  color: var(--text);
+}
+html[data-theme="light"] .addmodel input { background: rgba(255, 255, 255, .7); }
+html[data-theme="light"] .addbar input:focus,
+html[data-theme="light"] .addmodel input:focus {
+  background: #fff;
+  border-color: rgba(124, 92, 255, .6);
+  box-shadow: 0 0 0 3px rgba(124, 92, 255, .18);
+}
+html[data-theme="light"] .addmodel .plus {
+  background: rgba(255, 255, 255, .8);
+  color: #33415c;
+}
+
+html[data-theme="light"] .cell:not([aria-pressed="true"]) {
+  background: rgba(255, 255, 255, .78);
+  border-color: rgba(15, 23, 42, .16);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .05);
+}
+html[data-theme="light"] .cell:not([aria-pressed="true"]):hover {
+  border-color: rgba(124, 92, 255, .65);
+  background: rgba(124, 92, 255, .14);
+}
+html[data-theme="light"] .weekbtn:not(.on),
+html[data-theme="light"] .mini,
+html[data-theme="light"] .ghostbtn {
+  background: rgba(255, 255, 255, .8);
+  color: #4c5972;
+}
+html[data-theme="light"] .weekbtn:not(.on):hover,
+html[data-theme="light"] .mini:hover,
+html[data-theme="light"] .ghostbtn:hover { color: var(--text); background: #fff; }
+html[data-theme="light"] .model-row:hover { background: rgba(15, 23, 42, .04); }
+html[data-theme="light"] .daybtn:hover { background: rgba(15, 23, 42, .08); }
+html[data-theme="light"] .progress { background: rgba(15, 23, 42, .10); }
+html[data-theme="light"] .track { background: rgba(15, 23, 42, .10); }
+html[data-theme="light"] .days-head .daybtn { color: #8b93a6; }
+html[data-theme="light"] .days-head .daybtn.wknd { color: #7b6cb0; }
+
+html[data-theme="light"] .stat:nth-child(2) b { color: #33415c; }
+html[data-theme="light"] .stat small { color: #6b7688; }
+
+html[data-theme="light"] .toast:not(.good):not(.bad) {
+  color: #0f172a;
+  background: rgba(255, 255, 255, .97);
+  border-color: rgba(15, 23, 42, .12);
+  box-shadow: 0 18px 40px -18px rgba(15, 23, 42, .35), inset 0 1px 0 #fff;
+}
+html[data-theme="light"] .tip { background: rgba(255, 255, 255, .55); }
+html[data-theme="light"] .empty-state { background: rgba(255, 255, 255, .55); }
+html[data-theme="light"] .accounts::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, .18);
+  background-clip: padding-box;
+}
+html[data-theme="light"] .accounts::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, .3);
+  background-clip: padding-box;
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="side-panel" id="leftPanel" aria-label="Overview"></aside>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">◈</div>
+      <div class="brand-text">
+        <h1>TokenBoard</h1>
+        <p class="sub" id="weekRange">—</p>
+      </div>
+    </div>
+    <div class="weeknav">
+      <button type="button" class="iconbtn" id="prevDay" title="Previous day" aria-label="Previous day">‹</button>
+      <button type="button" class="pill" id="dayPill" title="Back to today"><span id="dayLabel">—</span></button>
+      <button type="button" class="iconbtn" id="nextDay" title="Next day" aria-label="Next day">›</button>
+      <button type="button" class="iconbtn" id="prevWeek" title="Previous week" aria-label="Previous week">‹</button>
+      <button type="button" class="pill" id="thisWeek" title="Back to this week"><span id="weekLabel">W—</span></button>
+      <button type="button" class="iconbtn" id="nextWeek" title="Next week" aria-label="Next week">›</button>
+      <button type="button" class="iconbtn theme-btn" id="themeBtn" title="Switch to light theme" aria-label="Switch to light theme">
+        <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.1"></circle><path d="M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"></path></svg>
+        <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 14.4A8.7 8.7 0 1 1 9.6 3.7a7 7 0 0 0 10.7 10.7Z"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="stats" aria-label="Week totals">
+    <div class="stat"><b id="statUsed">0</b><small>used</small></div>
+    <div class="stat"><b id="statFree">0</b><small>left</small></div>
+    <div class="stat"><b id="statAccounts">0</b><small id="statAccountsLabel">accounts</small></div>
+    <div class="track"><i id="statBar"></i></div>
+  </section>
+
+  <div class="addbars">
+    <form class="addbar" id="addAccountForm" autocomplete="off">
+      <input type="text" id="accountInput" placeholder="Add account — e.g. tco@gmail.com" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Account name or email" />
+      <button type="submit" class="primary" title="Add account">+</button>
+    </form>
+    <form class="addbar" id="addAllModelForm" autocomplete="off">
+      <input type="text" id="allModelInput" placeholder="Add model to all accounts — e.g. deepseek" maxlength="28" autocomplete="off" spellcheck="false" aria-label="Model name to add to all accounts" />
+      <button type="submit" class="primary" title="Add model to all accounts">+</button>
+    </form>
+  </div>
+  <div class="addbar" style="align-items:center;">
+    <select id="sortModelSelect" aria-label="Sort accounts by model order" class="sort-select">
+      <option value="">Sort by: Default order</option>
+    </select>
+  </div>
+
+  <main class="accounts" id="accounts" aria-live="polite"></main>
+
+  <footer class="footer">
+    <button type="button" class="ghostbtn" id="exportBtn" title="Download a JSON backup">Export</button>
+    <button type="button" class="ghostbtn" id="importBtn" title="Restore from a JSON backup">Import</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden />
+    <span class="grow"></span>
+    <button type="button" class="ghostbtn warn" id="clearWeekBtn" title="Clear every checkbox for the shown week">Clear week</button>
+  </footer>
+</div>
+<aside class="side-panel" id="rightPanel" aria-label="Completion order"></aside>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+
+const STORE_KEY = 'tokenboard.v1';
+const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const $ = (sel) => document.querySelector(sel);
+
+const el = {
+  accounts: $('#accounts'),
+  leftPanel: $('#leftPanel'),
+  rightPanel: $('#rightPanel'),
+  addAccountForm: $('#addAccountForm'),
+  addAllModelForm: $('#addAllModelForm'),
+  allModelInput: $('#allModelInput'),
+  sortModelSelect: $('#sortModelSelect'),
+  accountInput: $('#accountInput'),
+  weekRange: $('#weekRange'),
+  weekLabel: $('#weekLabel'),
+  prevDay: $('#prevDay'),
+  dayPill: $('#dayPill'),
+  dayLabel: $('#dayLabel'),
+  nextDay: $('#nextDay'),
+  prevWeek: $('#prevWeek'),
+  nextWeek: $('#nextWeek'),
+  thisWeek: $('#thisWeek'),
+  statUsed: $('#statUsed'),
+  statFree: $('#statFree'),
+  statAccounts: $('#statAccounts'),
+  statAccountsLabel: $('#statAccountsLabel'),
+  statBar: $('#statBar'),
+  exportBtn: $('#exportBtn'),
+  importBtn: $('#importBtn'),
+  importFile: $('#importFile'),
+  clearWeekBtn: $('#clearWeekBtn'),
+  themeBtn: $('#themeBtn'),
+  toast: $('#toast')
+};
+
+const state = { accounts: [], weekOffset: 0, activeDay: null, sortModel: '', theme: 'dark' };
+let toastTimer = 0;
+
+const uid = () => 'x' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+
+/* ---------------- week math (ISO weeks, Monday first) ---------------- */
+function startOfWeek(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+function isoWeekKey(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round((d - firstThursday) / WEEK_MS);
+  return d.getUTCFullYear() + '-W' + String(week).padStart(2, '0');
+}
+
+function viewMonday() {
+  const d = new Date();
+  d.setDate(d.getDate() + state.weekOffset * 7);
+  return startOfWeek(d);
+}
+
+const viewKey = () => isoWeekKey(viewMonday());
+const todayColumn = () => (new Date().getDay() + 6) % 7;
+const getActiveDay = () => (state.activeDay === null ? todayColumn() : state.activeDay);
+const isTodayColumn = (i) => i === getActiveDay();
+const blankWeek = () => [false, false, false, false, false, false, false];
+
+/* ---------------- data model ---------------- */
+function makeModel(name) {
+  return { id: uid(), name: String(name).trim(), refreshDays: 1, weeks: {}, pctWeeks: {}, orderWeeks: {} };
+}
+
+function makeAccount(name, models) {
+  return { id: uid(), name: String(name).trim(), models: (models || []).map(makeModel) };
+}
+
+function modelOrder(model, key) {
+  if (model.orderWeeks && typeof model.orderWeeks[key] === 'number') {
+    return model.orderWeeks[key];
+  }
+  return null;
+}
+
+function assignModelOrder(model, key) {
+  if (!model.orderWeeks) model.orderWeeks = {};
+  if (typeof model.orderWeeks[key] === 'number') return model.orderWeeks[key];
+  const target = model.name.toLowerCase();
+  let maxOrder = 0;
+  for (const acc of state.accounts) {
+    for (const m of acc.models) {
+      if (m.name.toLowerCase() === target && m.orderWeeks && typeof m.orderWeeks[key] === 'number') {
+        if (m.orderWeeks[key] > maxOrder) maxOrder = m.orderWeeks[key];
+      }
+    }
+  }
+  model.orderWeeks[key] = maxOrder + 1;
+  return model.orderWeeks[key];
+}
+
+function clearModelOrder(model, key) {
+  if (model.orderWeeks) delete model.orderWeeks[key];
+}
+
+function modelPct(model, key) {
+  if (model.pctWeeks && typeof model.pctWeeks[key] === 'number') {
+    return Math.max(0, Math.min(100, Math.round(model.pctWeeks[key])));
+  }
+  const days = modelWeek(model, key);
+  return Math.round((days.filter(Boolean).length / 7) * 100);
+}
+
+function modelWeek(model, key) {
+  let days = model.weeks[key];
+  if (!Array.isArray(days) || days.length !== 7) {
+    days = blankWeek();
+    model.weeks[key] = days;
+  }
+  return days;
+}
+
+function normalizeAccount(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = String(raw.name == null ? '' : raw.name).trim().slice(0, 60);
+  if (!name) return null;
+  const acc = { id: typeof raw.id === 'string' && raw.id ? raw.id : uid(), name: name, models: [] };
+  const models = Array.isArray(raw.models) ? raw.models : [];
+  for (const m of models) {
+    if (!m || typeof m !== 'object') continue;
+    const mname = String(m.name == null ? '' : m.name).trim().slice(0, 28);
+    if (!mname) continue;
+    const rawRefresh = Number(m.refreshDays);
+    const refreshDays = Number.isFinite(rawRefresh) && rawRefresh >= 1 ? Math.min(365, Math.round(rawRefresh)) : 1;
+    const model = { id: typeof m.id === 'string' && m.id ? m.id : uid(), name: mname, refreshDays: refreshDays, weeks: {}, pctWeeks: {}, orderWeeks: {} };
+    const weeks = m.weeks && typeof m.weeks === 'object' ? m.weeks : {};
+    for (const key of Object.keys(weeks)) {
+      if (!/^\d{4}-W\d{2}$/.test(key)) continue;
+      const arr = weeks[key];
+      if (!Array.isArray(arr)) continue;
+      model.weeks[key] = blankWeek().map((_, i) => !!arr[i]);
+    }
+    const pctWeeks = m.pctWeeks && typeof m.pctWeeks === 'object' ? m.pctWeeks : {};
+    for (const key of Object.keys(pctWeeks)) {
+      if (!/^\d{4}-W\d{2}$/.test(key)) continue;
+      const val = Number(pctWeeks[key]);
+      if (Number.isFinite(val)) model.pctWeeks[key] = Math.max(0, Math.min(100, Math.round(val)));
+    }
+    const orderWeeks = m.orderWeeks && typeof m.orderWeeks === 'object' ? m.orderWeeks : {};
+    for (const key of Object.keys(orderWeeks)) {
+      if (!/^\d{4}-W\d{2}$/.test(key)) continue;
+      const val = Number(orderWeeks[key]);
+      if (Number.isFinite(val) && val >= 1) model.orderWeeks[key] = Math.round(val);
+    }
+    acc.models.push(model);
+  }
+  return acc;
+}
+
+function findAccount(id) {
+  return state.accounts.find((a) => a.id === id) || null;
+}
+
+function accountStats(acc, key) {
+  let total = 0;
+  let used = 0;
+  for (const m of acc.models) {
+    const days = modelWeek(m, key);
+    total += 7;
+    used += days.filter(Boolean).length;
+  }
+  return { total: total, used: used };
+}
+
+function pruneWeeks() {
+  const keep = new Set();
+  for (let o = -20; o <= 20; o += 1) {
+    const d = new Date();
+    d.setDate(d.getDate() + o * 7);
+    keep.add(isoWeekKey(d));
+  }
+  for (const a of state.accounts) {
+    for (const m of a.models) {
+      for (const k of Object.keys(m.weeks)) {
+        if (!keep.has(k)) delete m.weeks[k];
+      }
+    }
+  }
+}
+
+/* ---------------- storage ---------------- */
+function save() {
+  pruneWeeks();
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      version: 1,
+      weekOffset: state.weekOffset,
+      activeDay: state.activeDay,
+      sortModel: state.sortModel,
+      theme: state.theme,
+      accounts: state.accounts
+    }));
+    return true;
+  } catch (err) {
+    toast('Could not save — browser storage is full', 'bad');
+    return false;
+  }
+}
+
+function seed() {
+  state.accounts = [makeAccount('tco@gmail.com', ['deepseek', 'chatgpt'])];
+  state.weekOffset = 0;
+  state.theme = preferredTheme();
+  save();
+}
+
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(STORE_KEY); } catch (err) { raw = null; }
+  if (raw) {
+    try {
+      const data = JSON.parse(raw);
+      if (data && Array.isArray(data.accounts)) {
+        state.accounts = data.accounts.map(normalizeAccount).filter(Boolean);
+        const off = Number(data.weekOffset);
+        state.weekOffset = Number.isFinite(off) ? Math.max(-8, Math.min(8, Math.round(off))) : 0;
+        const ad = data.activeDay;
+        state.activeDay = (typeof ad === 'number' && ad >= 0 && ad <= 6) ? Math.round(ad) : null;
+        state.sortModel = typeof data.sortModel === 'string' ? data.sortModel : '';
+        state.theme = data.theme === 'light' || data.theme === 'dark' ? data.theme : preferredTheme();
+        return;
+      }
+    } catch (err) { /* corrupted store: fall back to a fresh board */ }
+  }
+  seed();
+}
+
+/* ---------------- small helpers ---------------- */
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function hueFor(text) {
+  let h = 0;
+  for (let i = 0; i < text.length; i += 1) h = (h * 31 + text.charCodeAt(i)) % 360;
+  return h;
+}
+
+function fmtDate(d) {
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function toast(message, kind) {
+  clearTimeout(toastTimer);
+  el.toast.textContent = message;
+  el.toast.className = 'toast show' + (kind ? ' ' + kind : '');
+  toastTimer = setTimeout(() => { el.toast.className = 'toast'; }, 2100);
+}
+
+/* ---------------- theme ---------------- */
+function preferredTheme() {
+  try {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  } catch (err) {
+    return 'dark';
+  }
+}
+
+function applyTheme() {
+  const theme = state.theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  const next = theme === 'light' ? 'dark' : 'light';
+  if (el.themeBtn) {
+    el.themeBtn.title = 'Switch to ' + next + ' theme';
+    el.themeBtn.setAttribute('aria-label', 'Switch to ' + next + ' theme');
+  }
+}
+
+function toggleTheme() {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  applyTheme();
+  save();
+  toast(state.theme === 'light' ? 'Light theme on' : 'Dark theme on');
+}
+
+/* ---------------- rendering ---------------- */
+function modelRowHtml(model, key) {
+  const days = modelWeek(model, key);
+  const all = days.every(Boolean);
+  const pct = modelPct(model, key);
+  const order = pct === 100 ? modelOrder(model, key) : null;
+  const rDays = model.refreshDays || 1;
+  const rLabel = rDays === 7 ? '1w' : rDays + 'd';
+  const safeName = esc(model.name);
+  const dot = 'hsl(' + hueFor(model.name) + ' 92% 66%)';
+  const cells = days.map((used, i) => {
+    const label = esc(model.name) + ' ' + DAY_NAMES[i];
+    return '<button type="button" class="cell' + (isTodayColumn(i) ? ' today' : '') + '" data-act="cell" data-day="' + i +
+      '" aria-pressed="' + used + '" aria-label="' + label + ' tokens used" title="' +
+      label + (used ? ' — tokens used (click to undo)' : ' — mark tokens used') + '"></button>';
+  }).join('');
+  return '<div class="model-block" data-model="' + model.id + '">' +
+    '<div class="model-row grid-cols">' +
+      '<div class="model-name">' +
+        '<span class="model-dot" style="--dot:' + dot + '"></span>' +
+        '<span class="mname" title="' + safeName + '">' + safeName + '</span>' +
+        '<button type="button" class="kill" data-act="del-model" title="Remove model" aria-label="Remove ' + safeName + '">✕</button>' +
+      '</div>' +
+      cells +
+      '<button type="button" class="weekbtn' + (all ? ' on' : '') + '" data-act="toggle-week" aria-pressed="' + all +
+        '" title="Toggle the whole week for ' + safeName + '">W</button>' +
+    '</div>' +
+    '<div class="model-slider-row">' +
+      '<input type="range" class="model-slider" min="0" max="100" value="' + pct + '" data-act="slider" aria-label="' + safeName + ' token usage percentage" title="Token usage: ' + pct + '% (100% = all tokens used)" />' +
+      '<button type="button" class="refresh-badge" data-act="edit-refresh" title="Refreshes every ' + rDays + (rDays === 1 ? ' day' : ' days') + ' — click to change">' + rLabel + '</button>' +
+      '<button type="button" class="order-badge" data-act="edit-order" title="Click to edit order number">' + (order ? '#' + order : '') + '</button>' +
+      '<span class="model-pct' + (pct === 100 ? ' full' : '') + '">' + pct + '%</span>' +
+    '</div>' +
+  '</div>';
+}
+
+function cardHtml(acc, key) {
+  const stats = accountStats(acc, key);
+  const pct = stats.total ? Math.round((stats.used / stats.total) * 100) : 0;
+  const done = stats.total > 0 && stats.used === stats.total;
+  const initial = (acc.name.trim().charAt(0) || '?').toUpperCase();
+  const modelLabel = acc.models.length + (acc.models.length === 1 ? ' model' : ' models');
+  const head = DAY_LETTERS.map((letter, i) => {
+    const cls = ['daybtn'];
+    if (i >= 5) cls.push('wknd');
+    if (isTodayColumn(i)) cls.push('today');
+    return '<button type="button" class="' + cls.join(' ') + '" data-act="day" data-day="' + i +
+      '" title="Mark this day used for every model of ' + esc(acc.name) + '">' + letter + '</button>';
+  }).join('');
+  const rows = acc.models.length
+    ? acc.models.map((m) => modelRowHtml(m, key)).join('')
+    : '<div class="empty-models">No models yet — add one below (deepseek, chatgpt…)</div>';
+
+  return '<article class="card' + (done ? ' is-done' : '') + '" data-acc="' + acc.id + '">' +
+    '<div class="card-head">' +
+      '<div class="avatar" aria-hidden="true">' + esc(initial) + '</div>' +
+      '<div class="titles">' +
+        '<div class="name"><span class="label" title="' + esc(acc.name) + '">' + esc(acc.name) + '</span>' +
+          (done ? '<span class="chip">done</span>' : '') + '</div>' +
+        '<div class="meta">' + modelLabel + ' · ' + stats.used + '/' + stats.total + ' used</div>' +
+      '</div>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="mini" data-act="fill-acc" title="Mark every token used this week">✓ all</button>' +
+        '<button type="button" class="mini" data-act="clear-acc" title="Clear this week for this account">⟲</button>' +
+        '<button type="button" class="mini danger" data-act="del-acc" title="Delete this account">✕</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="days-head grid-cols"><span></span>' + head + '<span></span></div>' +
+    '<div class="models">' + rows + '</div>' +
+    '<form class="addmodel" data-form="model" autocomplete="off">' +
+      '<input type="text" placeholder="Add model (deepseek, chatgpt…)" maxlength="28" autocomplete="off" spellcheck="false" aria-label="New model for ' + esc(acc.name) + '" />' +
+      '<button type="submit" class="plus" title="Add model">+</button>' +
+    '</form>' +
+  '</article>';
+}
+
+function updateSortSelect() {
+  if (!el.sortModelSelect) return;
+  const names = new Map();
+  for (const acc of state.accounts) {
+    for (const m of acc.models) {
+      const k = m.name.toLowerCase();
+      if (!names.has(k)) names.set(k, m.name);
+    }
+  }
+  const cur = state.sortModel || '';
+  if (cur && !names.has(cur)) state.sortModel = '';
+  let html = '<option value="">Sort by: Default order</option>';
+  for (const [k, label] of names.entries()) {
+    html += '<option value="' + esc(k) + '"' + (state.sortModel === k ? ' selected' : '') + '>Sort by: ' + esc(label) + ' (1 → last)</option>';
+  }
+  el.sortModelSelect.innerHTML = html;
+}
+
+function render() {
+  const key = viewKey();
+  updateSortSelect();
+  if (!state.accounts.length) {
+    el.accounts.innerHTML = '<div class="empty-state">' +
+      '<div class="big">◈</div><b>No accounts yet</b>' +
+      '<span>Add an account above (e.g. tco@gmail.com), then add the models you use — deepseek, chatgpt, …</span>' +
+    '</div>';
+  } else {
+    let list = state.accounts.slice();
+    if (state.sortModel) {
+      const target = state.sortModel;
+      list.sort((a, b) => {
+        const ma = a.models.find((m) => m.name.toLowerCase() === target);
+        const mb = b.models.find((m) => m.name.toLowerCase() === target);
+        if (!ma && !mb) return 0;
+        if (!ma) return 1;
+        if (!mb) return -1;
+        const oa = modelPct(ma, key) === 100 ? (modelOrder(ma, key) || 999999) : 999999;
+        const ob = modelPct(mb, key) === 100 ? (modelOrder(mb, key) || 999999) : 999999;
+        return oa - ob;
+      });
+    }
+    el.accounts.innerHTML = list.map((acc) => cardHtml(acc, key)).join('') +
+      '<div class="tip"><b>Click a day letter</b> to mark that day for every model · ' +
+      '<b>W</b> = whole week · <b>✓ all</b> = whole account</div>';
+  }
+  updateStats();
+  updateWeekHeader();
+  updateSidePanels();
+}
+
+function updateSidePanels() {
+  if (!el.leftPanel || !el.rightPanel) return;
+  const key = viewKey();
+  const dayIdx = getActiveDay();
+  const dayName = DAY_NAMES[dayIdx];
+  const uniqueModels = new Set();
+  let totalModels = 0;
+  const unfinishedHtml = [];
+  const orderMap = new Map();
+
+  for (const acc of state.accounts) {
+    const pending = [];
+    for (const m of acc.models) {
+      totalModels += 1;
+      uniqueModels.add(m.name.toLowerCase());
+      const days = modelWeek(m, key);
+      if (!days[dayIdx]) pending.push(m.name);
+      const ord = modelOrder(m, key);
+      const pct = modelPct(m, key);
+      if (pct === 100 && ord) {
+        const k = m.name.toLowerCase();
+        if (!orderMap.has(k)) orderMap.set(k, { label: m.name, items: [] });
+        orderMap.get(k).items.push({ acc: acc.name, order: ord });
+      }
+    }
+    if (pending.length) {
+      unfinishedHtml.push(
+        '<div class="panel-item">' +
+          '<div class="panel-item-head"><span>' + esc(acc.name) + '</span><span>' + pending.length + ' left</span></div>' +
+          '<div class="panel-tags">' + pending.map((n) => '<span class="panel-tag">' + esc(n) + '</span>').join('') + '</div>' +
+        '</div>'
+      );
+    }
+  }
+
+  el.leftPanel.innerHTML =
+    '<div class="panel-card">' +
+      '<h2 class="panel-title">Overview · ' + esc(dayName) + '</h2>' +
+      '<div class="panel-kpis">' +
+        '<div class="kpi"><b>' + state.accounts.length + '</b><small>accounts</small></div>' +
+        '<div class="kpi"><b>' + uniqueModels.size + '</b><small>models (' + totalModels + ')</small></div>' +
+      '</div>' +
+      '<h3 class="panel-title">Not finished</h3>' +
+      '<div class="panel-list">' +
+        (unfinishedHtml.length ? unfinishedHtml.join('') : '<div class="panel-item">All models finished for ' + esc(dayName) + '!</div>') +
+      '</div>' +
+    '</div>';
+
+  const orderCards = [];
+  for (const group of orderMap.values()) {
+    group.items.sort((a, b) => a.order - b.order);
+    orderCards.push(
+      '<div class="panel-item">' +
+        '<div class="panel-item-head"><span>' + esc(group.label) + '</span><span>' + group.items.length + ' done</span></div>' +
+        '<div class="panel-tags">' +
+          group.items.map((it) => '<span class="panel-tag done">#' + it.order + ' ' + esc(it.acc) + '</span>').join('') +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  el.rightPanel.innerHTML =
+    '<div class="panel-card">' +
+      '<h2 class="panel-title">100% Order</h2>' +
+      '<div class="panel-list">' +
+        (orderCards.length ? orderCards.join('') : '<div class="panel-item">Slide a model to 100% to set its #1, #2, #3 order.</div>') +
+      '</div>' +
+    '</div>';
+}
+
+function updateStats() {
+  const key = viewKey();
+  let used = 0;
+  let total = 0;
+  for (const acc of state.accounts) {
+    const stats = accountStats(acc, key);
+    used += stats.used;
+    total += stats.total;
+  }
+  el.statUsed.textContent = String(used);
+  el.statFree.textContent = String(Math.max(0, total - used));
+  el.statAccounts.textContent = String(state.accounts.length);
+  el.statAccountsLabel.textContent = state.accounts.length === 1 ? 'account' : 'accounts';
+  el.statBar.style.width = total ? ((used / total) * 100).toFixed(1) + '%' : '0%';
+}
+
+function updateWeekHeader() {
+  const monday = viewMonday();
+  const sunday = new Date(monday);
+  sunday.setDate(sunday.getDate() + 6);
+  el.weekLabel.textContent = 'W' + Number(viewKey().slice(6));
+  const suffix =
+    state.weekOffset === 0 ? ' · this week' :
+    state.weekOffset === 1 ? ' · next week' :
+    state.weekOffset === -1 ? ' · last week' :
+    state.weekOffset > 1 ? ' · in ' + state.weekOffset + ' weeks' :
+    ' · ' + Math.abs(state.weekOffset) + ' weeks ago';
+  el.weekRange.textContent = fmtDate(monday) + ' – ' + fmtDate(sunday) + suffix;
+  el.thisWeek.classList.toggle('is-past', state.weekOffset !== 0);
+  el.thisWeek.title = state.weekOffset === 0 ? 'Showing this week' : 'Back to this week';
+  el.prevWeek.disabled = state.weekOffset <= -8;
+  el.nextWeek.disabled = state.weekOffset >= 8;
+  const activeDay = getActiveDay();
+  el.dayLabel.textContent = DAY_NAMES[activeDay].slice(0, 3);
+  el.dayPill.classList.toggle('is-past', state.weekOffset !== 0 || activeDay !== todayColumn());
+  el.dayPill.title = (state.weekOffset === 0 && activeDay === todayColumn()) ? 'Showing today' : 'Back to today';
+}
+
+function updateCard(accId) {
+  const acc = findAccount(accId);
+  const card = el.accounts.querySelector('[data-acc="' + accId + '"]');
+  if (!acc || !card) return;
+  const key = viewKey();
+  const stats = accountStats(acc, key);
+  const done = stats.total > 0 && stats.used === stats.total;
+  const pct = stats.total ? Math.round((stats.used / stats.total) * 100) : 0;
+
+  card.classList.toggle('is-done', done);
+  const bar = card.querySelector('.progress > i');
+  if (bar) bar.style.width = pct + '%';
+  const meta = card.querySelector('.meta');
+  if (meta) {
+    meta.textContent = acc.models.length + (acc.models.length === 1 ? ' model' : ' models') +
+      ' · ' + stats.used + '/' + stats.total + ' used';
+  }
+
+  const nameBox = card.querySelector('.name');
+  const hasChip = !!(nameBox && nameBox.querySelector('.chip'));
+  if (nameBox) {
+    if (done && !hasChip) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = 'done';
+      nameBox.appendChild(chip);
+    } else if (!done && hasChip) {
+      nameBox.querySelector('.chip').remove();
+    }
+  }
+
+  for (const model of acc.models) {
+    const row = card.querySelector('[data-model="' + model.id + '"]');
+    if (!row) continue;
+    const days = modelWeek(model, key);
+    const all = days.every(Boolean);
+    row.querySelectorAll('.cell').forEach((cell) => {
+      cell.setAttribute('aria-pressed', String(days[Number(cell.dataset.day)]));
+    });
+    const weekBtn = row.querySelector('.weekbtn');
+    if (weekBtn) {
+      weekBtn.classList.toggle('on', all);
+      weekBtn.setAttribute('aria-pressed', String(all));
+    }
+  }
+}
+
+/* ---------------- actions ---------------- */
+function toggleCell(accId, modelId, dayIndex) {
+  const acc = findAccount(accId);
+  if (!acc) return;
+  const model = acc.models.find((m) => m.id === modelId);
+  if (!model || dayIndex < 0 || dayIndex > 6) return;
+  const days = modelWeek(model, viewKey());
+  days[dayIndex] = !days[dayIndex];
+  save();
+  updateCard(accId);
+  updateStats();
+}
+
+function toggleModelWeek(accId, modelId) {
+  const acc = findAccount(accId);
+  if (!acc) return;
+  const model = acc.models.find((m) => m.id === modelId);
+  if (!model) return;
+  const days = modelWeek(model, viewKey());
+  const next = !days.every(Boolean);
+  for (let i = 0; i < 7; i += 1) days[i] = next;
+  save();
+  updateCard(accId);
+  updateStats();
+}
+
+function toggleDayForAccount(accId, dayIndex) {
+  const acc = findAccount(accId);
+  if (!acc || !acc.models.length || dayIndex < 0 || dayIndex > 6) return;
+  const key = viewKey();
+  const allUsed = acc.models.every((m) => modelWeek(m, key)[dayIndex]);
+  for (const m of acc.models) modelWeek(m, key)[dayIndex] = !allUsed;
+  save();
+  updateCard(accId);
+  updateStats();
+}
+
+function setAccountWeek(accId, value) {
+  const acc = findAccount(accId);
+  if (!acc) return;
+  const key = viewKey();
+  for (const m of acc.models) {
+    const days = modelWeek(m, key);
+    for (let i = 0; i < 7; i += 1) days[i] = value;
+  }
+  save();
+  updateCard(accId);
+  updateStats();
+}
+
+function deleteModel(accId, modelId) {
+  const acc = findAccount(accId);
+  if (!acc) return;
+  const model = acc.models.find((m) => m.id === modelId);
+  if (!model) return;
+  if (!confirm('Remove model "' + model.name + '" from ' + acc.name + '?')) return;
+  acc.models = acc.models.filter((m) => m.id !== modelId);
+  save();
+  render();
+  toast('Model removed');
+}
+
+function deleteAccount(accId) {
+  const acc = findAccount(accId);
+  if (!acc) return;
+  if (!confirm('Delete account "' + acc.name + '" with all its models and history?')) return;
+  state.accounts = state.accounts.filter((a) => a.id !== accId);
+  save();
+  render();
+  toast('Account deleted');
+}
+
+function addAccount(rawName) {
+  const name = String(rawName || '').trim().replace(/\s+/g, ' ');
+  if (!name) return false;
+  if (name.length > 60) { toast('That name is too long', 'bad'); return false; }
+  if (state.accounts.some((a) => a.name.toLowerCase() === name.toLowerCase())) {
+    toast('That account is already on the board');
+    return false;
+  }
+  if (state.accounts.length >= 60) { toast('Maximum 60 accounts', 'bad'); return false; }
+  state.accounts.push(makeAccount(name, []));
+  save();
+  render();
+  toast('Account added', 'good');
+  return true;
+}
+
+function addModel(accId, rawName) {
+  const acc = findAccount(accId);
+  if (!acc) return false;
+  const name = String(rawName || '').trim().replace(/\s+/g, ' ');
+  if (!name) return false;
+  if (acc.models.some((m) => m.name.toLowerCase() === name.toLowerCase())) {
+    toast('That model is already on this account');
+    return false;
+  }
+  if (acc.models.length >= 20) { toast('Maximum 20 models per account', 'bad'); return false; }
+  acc.models.push(makeModel(name.slice(0, 28)));
+  save();
+  render();
+  const input = el.accounts.querySelector('[data-acc="' + accId + '"] .addmodel input');
+  if (input) input.focus();
+  toast('Model added', 'good');
+  return true;
+}
+
+function addModelToAll(rawName) {
+  const name = String(rawName || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+  if (!name) return false;
+  if (!state.accounts.length) {
+    toast('Add at least one account first', 'bad');
+    return false;
+  }
+  let added = 0;
+  for (const acc of state.accounts) {
+    if (acc.models.some((m) => m.name.toLowerCase() === name.toLowerCase())) continue;
+    if (acc.models.length >= 20) continue;
+    acc.models.push(makeModel(name));
+    added += 1;
+  }
+  if (!added) {
+    toast('Already on all accounts (or at 20-model limit)');
+    return false;
+  }
+  save();
+  render();
+  toast('Added "' + name + '" to ' + added + (added === 1 ? ' account' : ' accounts'), 'good');
+  return true;
+}
+
+function shiftDay(delta) {
+  let next = getActiveDay() + delta;
+  if (next < 0) {
+    if (state.weekOffset <= -8) return;
+    state.weekOffset -= 1;
+    next = 6;
+  } else if (next > 6) {
+    if (state.weekOffset >= 8) return;
+    state.weekOffset += 1;
+    next = 0;
+  }
+  state.activeDay = next;
+  save();
+  render();
+}
+
+function shiftWeek(delta) {
+  const next = Math.max(-8, Math.min(8, state.weekOffset + delta));
+  if (next === state.weekOffset) return;
+  state.weekOffset = next;
+  save();
+  render();
+}
+
+function clearShownWeek() {
+  if (!state.accounts.length) return;
+  if (!confirm('Clear every checkbox for the shown week (' + viewKey() + ')?')) return;
+  const key = viewKey();
+  for (const acc of state.accounts) {
+    for (const m of acc.models) {
+      const days = modelWeek(m, key);
+      for (let i = 0; i < 7; i += 1) days[i] = false;
+      if (m.pctWeeks) delete m.pctWeeks[key];
+    }
+  }
+  save();
+  render();
+  toast('Week cleared');
+}
+
+function exportData() {
+  const payload = {
+    app: 'TokenBoard',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    weekOffset: state.weekOffset,
+    activeDay: state.activeDay,
+    sortModel: state.sortModel,
+    theme: state.theme,
+    accounts: state.accounts
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'tokenboard-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Backup downloaded', 'good');
+}
+
+function importData(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result));
+      const list = Array.isArray(data) ? data : (data && data.accounts);
+      if (!Array.isArray(list)) throw new Error('not a backup');
+      const accounts = list.map(normalizeAccount).filter(Boolean);
+      if (!accounts.length) throw new Error('empty backup');
+      if (!confirm('Replace the current board with ' + accounts.length + ' account(s) from this backup?')) return;
+      state.accounts = accounts;
+      state.weekOffset = 0;
+      state.activeDay = (data && typeof data.activeDay === 'number' && data.activeDay >= 0 && data.activeDay <= 6) ? Math.round(data.activeDay) : null;
+      state.sortModel = (data && typeof data.sortModel === 'string') ? data.sortModel : '';
+      save();
+      render();
+      toast('Backup restored', 'good');
+    } catch (err) {
+      toast('That file is not a TokenBoard backup', 'bad');
+    }
+  };
+  reader.onerror = () => toast('Could not read that file', 'bad');
+  reader.readAsText(file);
+}
+
+/* ---------------- events ---------------- */
+el.accounts.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-act]');
+  if (!button) return;
+  const act = button.dataset.act;
+  const card = button.closest('[data-acc]');
+  const accId = card ? card.dataset.acc : '';
+  const day = Number(button.dataset.day);
+
+  if (act === 'cell') {
+    const row = button.closest('[data-model]');
+    if (row) toggleCell(accId, row.dataset.model, day);
+  } else if (act === 'toggle-week') {
+    const row = button.closest('[data-model]');
+    if (row) toggleModelWeek(accId, row.dataset.model);
+  } else if (act === 'day') {
+    toggleDayForAccount(accId, day);
+  } else if (act === 'fill-acc') {
+    setAccountWeek(accId, true);
+  } else if (act === 'clear-acc') {
+    setAccountWeek(accId, false);
+  } else if (act === 'del-acc') {
+    deleteAccount(accId);
+  } else if (act === 'del-model') {
+    const row = button.closest('[data-model]');
+    if (row) deleteModel(accId, row.dataset.model);
+  } else if (act === 'edit-refresh') {
+    const block = button.closest('[data-model]');
+    if (!block) return;
+    const acc = findAccount(accId);
+    if (!acc) return;
+    const model = acc.models.find((m) => m.id === block.dataset.model);
+    if (!model) return;
+    const cur = model.refreshDays || 1;
+    const raw = prompt('Refresh every how many days for "' + model.name + '"? (1 = every day, 7 = every week):', String(cur));
+    if (raw === null) return;
+    const num = Math.round(Number(raw));
+    if (!Number.isFinite(num) || num < 1 || num > 365) {
+      toast('Enter a number between 1 and 365', 'bad');
+      return;
+    }
+    const target = model.name.toLowerCase();
+    for (const a of state.accounts) {
+      for (const m of a.models) {
+        if (m.name.toLowerCase() === target) m.refreshDays = num;
+      }
+    }
+    save();
+    render();
+    toast('Refresh set to every ' + num + (num === 1 ? ' day' : ' days') + ' for all "' + model.name + '"', 'good');
+  } else if (act === 'edit-order') {
+    const block = button.closest('[data-model]');
+    if (!block) return;
+    const acc = findAccount(accId);
+    if (!acc) return;
+    const model = acc.models.find((m) => m.id === block.dataset.model);
+    if (!model) return;
+    const key = viewKey();
+    const cur = modelOrder(model, key) || 1;
+    const raw = prompt('Set order number for "' + model.name + '" (' + acc.name + '):', String(cur));
+    if (raw === null) return;
+    const num = Math.round(Number(raw));
+    if (!Number.isFinite(num) || num < 1) {
+      toast('Enter a number >= 1', 'bad');
+      return;
+    }
+    const target = model.name.toLowerCase();
+    const others = [];
+    for (const a of state.accounts) {
+      for (const m of a.models) {
+        if (m !== model && m.name.toLowerCase() === target && m.orderWeeks && typeof m.orderWeeks[key] === 'number') {
+          others.push(m);
+        }
+      }
+    }
+    others.sort((a, b) => a.orderWeeks[key] - b.orderWeeks[key]);
+    const idx = Math.max(0, Math.min(others.length, num - 1));
+    others.splice(idx, 0, model);
+    others.forEach((m, i) => {
+      if (!m.orderWeeks) m.orderWeeks = {};
+      m.orderWeeks[key] = i + 1;
+    });
+    save();
+    render();
+    toast('Order set to #' + (idx + 1), 'good');
+  }
+});
+
+el.accounts.addEventListener('input', (event) => {
+  const slider = event.target.closest('input[data-act="slider"]');
+  if (!slider) return;
+  const card = slider.closest('[data-acc]');
+  const block = slider.closest('[data-model]');
+  if (!card || !block) return;
+  const acc = findAccount(card.dataset.acc);
+  if (!acc) return;
+  const model = acc.models.find((m) => m.id === block.dataset.model);
+  if (!model) return;
+  const pct = Math.max(0, Math.min(100, Math.round(Number(slider.value) || 0)));
+  const key = viewKey();
+  if (!model.pctWeeks) model.pctWeeks = {};
+  model.pctWeeks[key] = pct;
+  let order = null;
+  if (pct === 100) {
+    order = assignModelOrder(model, key);
+  } else {
+    clearModelOrder(model, key);
+  }
+  const orderEl = block.querySelector('.order-badge');
+  if (orderEl) orderEl.textContent = order ? '#' + order : '';
+  const dayIdx = getActiveDay();
+  const days = modelWeek(model, key);
+  const span = Math.max(1, model.refreshDays || 1);
+  const endIdx = Math.min(7, dayIdx + span);
+  for (let i = dayIdx; i < endIdx; i += 1) {
+    days[i] = (pct === 100);
+    const cell = block.querySelector('.cell[data-day="' + i + '"]');
+    if (cell) cell.setAttribute('aria-pressed', String(pct === 100));
+  }
+  const wb = block.querySelector('.weekbtn');
+  if (wb) {
+    const all = days.every(Boolean);
+    wb.classList.toggle('on', all);
+    wb.setAttribute('aria-pressed', String(all));
+  }
+  const pctEl = block.querySelector('.model-pct');
+  if (pctEl) {
+    pctEl.textContent = pct + '%';
+    pctEl.classList.toggle('full', pct === 100);
+  }
+  slider.title = 'Token usage: ' + pct + '% (100% = all tokens used)';
+  save();
+  updateCard(acc.id);
+  updateStats();
+  updateSidePanels();
+});
+
+el.accounts.addEventListener('submit', (event) => {
+  const form = event.target.closest('form[data-form="model"]');
+  if (!form) return;
+  event.preventDefault();
+  const card = form.closest('[data-acc]');
+  const input = form.querySelector('input');
+  if (!card || !input) return;
+  if (addModel(card.dataset.acc, input.value)) input.value = '';
+});
+
+el.addAccountForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (addAccount(el.accountInput.value)) el.accountInput.value = '';
+  el.accountInput.focus();
+});
+
+el.addAllModelForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (addModelToAll(el.allModelInput.value)) el.allModelInput.value = '';
+  el.allModelInput.focus();
+});
+
+el.sortModelSelect.addEventListener('change', () => {
+  state.sortModel = el.sortModelSelect.value || '';
+  save();
+  render();
+});
+
+el.prevDay.addEventListener('click', () => shiftDay(-1));
+el.nextDay.addEventListener('click', () => shiftDay(1));
+el.dayPill.addEventListener('click', () => {
+  if (state.activeDay === null && state.weekOffset === 0) return;
+  state.activeDay = null;
+  state.weekOffset = 0;
+  save();
+  render();
+});
+
+el.prevWeek.addEventListener('click', () => shiftWeek(-1));
+el.nextWeek.addEventListener('click', () => shiftWeek(1));
+el.thisWeek.addEventListener('click', () => {
+  if (state.weekOffset === 0) return;
+  state.weekOffset = 0;
+  save();
+  render();
+});
+
+el.exportBtn.addEventListener('click', exportData);
+el.themeBtn.addEventListener('click', toggleTheme);
+el.importBtn.addEventListener('click', () => el.importFile.click());
+el.importFile.addEventListener('change', () => {
+  const file = el.importFile.files && el.importFile.files[0];
+  importData(file);
+  el.importFile.value = '';
+});
+el.clearWeekBtn.addEventListener('click', clearShownWeek);
+
+window.addEventListener('storage', (event) => {
+  if (event.key && event.key !== STORE_KEY) return;
+  load();
+  render();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+  if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); shiftWeek(-1); }
+  if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); shiftWeek(1); }
+});
+
+/* ---------------- boot ---------------- */
+load();
+applyTheme();
+render();
+
+let dayStamp = new Date().toDateString();
+setInterval(() => {
+  const stamp = new Date().toDateString();
+  if (stamp !== dayStamp) { dayStamp = stamp; render(); }
+}, 30000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const stamp = new Date().toDateString();
+  if (stamp !== dayStamp) { dayStamp = stamp; render(); }
+});
+
+
+
+
+
+</script>
+</body>
+</html>
